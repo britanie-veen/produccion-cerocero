@@ -526,6 +526,20 @@ function corteActual(d){
     if (cs.some(c => (MACHOTE.horarios || {})[c])) return cs[cs.length - 1];
     return ahora <= 9 * 60 ? 'C1' : (ahora <= 12 * 60 ? 'C2' : 'C3');   // sin horarios en el machote: los fijos
 }
+/* 3-dic (v46, Britanie): lo registrado desde una REMISIÓN cuenta en el corte DE LA REMISIÓN (por la hora en que se creó en
+   Odoo, con los mismos horarios del machote), no en el corte de la hora en que se captura. Antes, piezas del C1 capturadas a
+   las 14:00 caían en C3 y el C1 se veía en 0. Remisión de un día anterior (sigue pendiente) → primer corte del día.
+   `orden` viene de Odoo en UTC ("2026-12-03 14:39:52"). Si falta el dato, se queda como antes (por la hora de captura). */
+function corteDeRemision(name){
+    const r = remisionesTodas().find(x => String(x.name) === String(name));
+    if (!r || !r.orden) return corteActual();
+    const d = new Date(String(r.orden).replace(' ', 'T') + 'Z');
+    if (isNaN(d.getTime())) return corteActual();
+    const p = n => String(n).padStart(2, '0');
+    const dia = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+    if (dia < fechaISOhoy()) return cortesLista()[0] || 'C1';
+    return corteActual(d);
+}
 // Producido HOY de un SKU repartido por corte: { C1: n, C2: n, … }. El registro con corte va a SU corte; lo que sobre de la
 // meta de ese corte pasa al siguiente con hueco (la pieza existe y cubre el día). Los registros viejos sin corte se reparten
 // por orden (C1 primero). Si ya no hay hueco en ningún corte, se queda donde se registró (se ve 5/2).
@@ -1505,7 +1519,7 @@ async function guardar(){
     const base = { action: "registrar", persona: ESTADO.usuario.nombre, sku: sku, desc: nombre, familia: familia,
                    tipo: esEquipo() ? "Equipo" : "Individual",            // Fase 1: producción por equipo o individual
                    integrantes: esEquipo() ? ESTADO.usuario.integrantes.join(", ") : "",
-                   corte: ctx ? corteActual() : ESTADO.corte };            // 11-nov (v39): Por SKU = la pestaña; remisión/envío = por la hora
+                   corte: ctx ? ((ctx.origen === "Colecta" && ctx.ref) ? corteDeRemision(ctx.ref) : corteActual()) : ESTADO.corte };   // 11-nov (v39): Por SKU = la pestaña; envío FULL = por la hora · 3-dic (v46): remisión = el corte de la remisión
     toast("Guardando…");
     if (ctx && ctx.stock) {                                                    // 23-oct: 📦 tomadas de stock: no es producción, todo va a la referencia
         try {
